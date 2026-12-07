@@ -3,11 +3,16 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+// A self-contained copy of the plugin for Claude: its manifest, icon, skills,
+// README and LICENSE, with none of this repository's scripts or workflows.
+export const CLAUDE_PLUGIN_DIR = 'plugins/serverless'
+
 export const VERSIONED_MANIFESTS = [
   'plugin.json',
   '.claude-plugin/plugin.json',
   '.codex-plugin/plugin.json',
   'gemini-extension.json',
+  `${CLAUDE_PLUGIN_DIR}/.claude-plugin/plugin.json`,
 ]
 
 const PARTS = ['major', 'minor', 'patch']

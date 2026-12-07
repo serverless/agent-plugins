@@ -2,12 +2,17 @@
 // Checks that this repository is a valid, publishable plugin. Run as
 // `node scripts/validate.mjs [--base <git ref>]`; exits 1 and lists what is
 // wrong. With --base it also requires a new version whenever the skills, the
-// assets or a manifest changed since that ref.
+// assets, the Claude plugin folder or a manifest changed since that ref.
 import { execFileSync } from 'node:child_process'
 import { lstat, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { VERSIONED_MANIFESTS, readVersions } from './lib/manifests.mjs'
+import {
+  CLAUDE_PLUGIN_DIR,
+  VERSIONED_MANIFESTS,
+  readVersions,
+} from './lib/manifests.mjs'
+import { diffFolders } from './lib/tree.mjs'
 import { SKILLS } from './sync-skills.mjs'
 
 const PLUGIN_NAME = 'serverless'
@@ -41,6 +46,16 @@ const SKILL_KEYS = [
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i
 const MAX_TEXT_FILE_BYTES = 256 * 1024
 const MAX_FILES = 512
+// The Claude plugin folder holds these files and its skills, nothing else.
+const CLAUDE_FOLDER_FILES = [
+  '.claude-plugin/plugin.json',
+  '.claude-plugin/icon.png',
+  'README.md',
+  'LICENSE',
+]
+const CLAUDE_FOLDER_ICON = './.claude-plugin/icon.png'
+// Files other than images in the Claude plugin folder, together.
+const MAX_CLAUDE_FOLDER_TEXT_BYTES = 500 * 1024
 // Paths a skills-only plugin must not hold: package installs, hooks, MCP
 // servers, app references, commands, sub-agents, rules, executables and
 // submodules.
@@ -292,6 +307,84 @@ const checkFiles = async (root, files, errors) => {
   }
 }
 
+/**
+ * The Claude plugin folder is the root plugin's manifest, icon, skills,
+ * README and LICENSE alone, so it can be installed and reviewed without this
+ * repository's scripts and workflows.
+ */
+const checkClaudeFolder = async (root, files, errors) => {
+  const prefix = `${CLAUDE_PLUGIN_DIR}/`
+  const inside = files
+    .filter((file) => file.startsWith(prefix))
+    .map((file) => file.slice(prefix.length))
+  for (const file of inside)
+    if (!CLAUDE_FOLDER_FILES.includes(file) && !file.startsWith('skills/'))
+      errors.push(
+        `${prefix}${file}: the Claude plugin folder may hold only ${CLAUDE_FOLDER_FILES.join(', ')} and skills/`,
+      )
+  for (const file of CLAUDE_FOLDER_FILES)
+    if (!inside.includes(file)) errors.push(`${prefix}${file}: missing`)
+
+  const manifestFile = `${prefix}.claude-plugin/plugin.json`
+  const manifest = await readJson(root, manifestFile, [])
+  const rootManifest = await readJson(root, '.claude-plugin/plugin.json', [])
+  if (manifest && rootManifest) {
+    if (manifest.icon !== CLAUDE_FOLDER_ICON)
+      errors.push(`${manifestFile}: "icon" must be "${CLAUDE_FOLDER_ICON}"`)
+    const { icon: _icon, ...rest } = manifest
+    const { icon: _rootIcon, ...rootRest } = rootManifest
+    if (JSON.stringify(rest) !== JSON.stringify(rootRest))
+      errors.push(
+        `${manifestFile}: must equal .claude-plugin/plugin.json except for "icon"`,
+      )
+  }
+
+  const same = async (copy, original) => {
+    try {
+      const [a, b] = await Promise.all(
+        [copy, original].map((file) => readFile(path.join(root, file))),
+      )
+      if (!a.equals(b)) errors.push(`${copy}: must equal ${original}`)
+    } catch {
+      /* a missing file is reported above */
+    }
+  }
+  await same(`${prefix}LICENSE`, 'LICENSE')
+  await same(`${prefix}.claude-plugin/icon.png`, 'assets/icon.png')
+
+  for (const file of await diffFolders(
+    path.join(root, 'skills'),
+    path.join(root, CLAUDE_PLUGIN_DIR, 'skills'),
+  ))
+    errors.push(
+      `${prefix}skills/${file}: must equal skills/${file}; run node scripts/sync-skills.mjs`,
+    )
+
+  if (inside.includes('README.md')) {
+    const words = wordsOutsideCode(
+      await readFile(path.join(root, prefix, 'README.md'), 'utf8'),
+    )
+    if (words < 40)
+      errors.push(
+        `${prefix}README.md: ${words} words outside code blocks; it needs at least 40`,
+      )
+  }
+
+  let textBytes = 0
+  for (const file of inside) {
+    if (IMAGE.test(file)) continue
+    try {
+      textBytes += (await lstat(path.join(root, prefix, file))).size
+    } catch {
+      /* deleted */
+    }
+  }
+  if (textBytes > MAX_CLAUDE_FOLDER_TEXT_BYTES)
+    errors.push(
+      `${prefix}: files other than images hold ${textBytes} bytes; the limit is ${MAX_CLAUDE_FOLDER_TEXT_BYTES}`,
+    )
+}
+
 const isHigher = (version, than) => {
   const [a, b] = [version, than].map((value) => String(value).split('.').map(Number))
   for (let index = 0; index < 3; index += 1)
@@ -318,6 +411,7 @@ const checkVersionBump = async (root, base, errors) => {
     '--',
     'skills',
     'assets',
+    CLAUDE_PLUGIN_DIR,
     ...VERSIONED_MANIFESTS,
     ...MARKETPLACES,
   )
@@ -343,6 +437,7 @@ export const validate = async (root, { base } = {}) => {
   await checkManifests(root, errors)
   await checkSkills(root, files, errors)
   await checkFiles(root, files, errors)
+  await checkClaudeFolder(root, files, errors)
   if (base) await checkVersionBump(root, base, errors)
   return errors
 }
