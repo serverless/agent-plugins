@@ -16,6 +16,7 @@ import {
   sync,
 } from '../sync-skills.mjs'
 import {
+  CLAUDE_FOLDER,
   FEATURE_SKILLS,
   SKILL_MD,
   git,
@@ -67,11 +68,17 @@ test('a changed skill is copied, versioned and recorded', async () => {
     files: [
       'skills/serverless-framework/SKILL.md',
       'skills/serverless-framework/references/b.md',
+      'plugins/serverless/skills/serverless-framework/SKILL.md',
+      'plugins/serverless/skills/serverless-framework/references/b.md',
     ],
     version: '1.1.0',
   })
   assert.deepEqual(
     await listFiles(path.join(root, 'skills')),
+    await listFiles(path.join(sourceDir, 'skills')),
+  )
+  assert.deepEqual(
+    await listFiles(path.join(root, CLAUDE_FOLDER, 'skills')),
     await listFiles(path.join(sourceDir, 'skills')),
   )
   assert.deepEqual(
@@ -95,14 +102,18 @@ test('a changed skill is copied, versioned and recorded', async () => {
 test('a file removed upstream is removed here', async () => {
   await rm(path.join(sourceDir, 'skills/serverless-framework/references/a.md'))
   const result = await sync(root, source)
-  assert.deepEqual(result.files, ['skills/serverless-framework/references/a.md'])
-  assert.deepEqual(
-    (await listFiles(path.join(root, 'skills'))).map((file) => file.path),
-    [
-      'serverless-framework/SKILL.md',
-      ...FEATURE_SKILLS.map((name) => `${name}/SKILL.md`),
-    ].sort(),
-  )
+  assert.deepEqual(result.files, [
+    'skills/serverless-framework/references/a.md',
+    'plugins/serverless/skills/serverless-framework/references/a.md',
+  ])
+  for (const skillRoot of ['skills', `${CLAUDE_FOLDER}/skills`])
+    assert.deepEqual(
+      (await listFiles(path.join(root, skillRoot))).map((file) => file.path),
+      [
+        'serverless-framework/SKILL.md',
+        ...FEATURE_SKILLS.map((name) => `${name}/SKILL.md`),
+      ].sort(),
+    )
 })
 
 test('a release without the skill stops the sync and leaves the repo alone', async () => {
@@ -115,7 +126,20 @@ test('a release without the skill stops the sync and leaves the repo alone', asy
 test('leaves nothing behind in skills/ besides the skill folders', async () => {
   await write(sourceDir, 'skills/serverless-framework/SKILL.md', `${SKILL_MD}more\n`)
   await sync(root, source)
-  assert.equal(git(root, 'status', '--short', '--', 'skills').includes('??'), false)
+  assert.equal(
+    git(root, 'status', '--short', '--', 'skills', CLAUDE_FOLDER).includes('??'),
+    false,
+  )
+})
+
+test('a skill missing only from the Claude folder is copied there', async () => {
+  await rm(path.join(root, CLAUDE_FOLDER, 'skills'), { recursive: true })
+  const result = await sync(root, source)
+  assert.equal(result.changed, true)
+  assert.deepEqual(
+    await listFiles(path.join(root, CLAUDE_FOLDER, 'skills')),
+    await listFiles(path.join(sourceDir, 'skills')),
+  )
 })
 
 test('check passes when the skill equals the source', async () => {
@@ -135,6 +159,18 @@ test('check names a hand-edited file and writes nothing', async () => {
     /skills\/serverless-framework\/SKILL\.md/,
   )
   assert.deepEqual(await repoState(), before)
+})
+
+test('check names a hand-edited file in the Claude folder', async () => {
+  await write(
+    root,
+    `${CLAUDE_FOLDER}/skills/serverless-framework/SKILL.md`,
+    `${SKILL_MD}edited\n`,
+  )
+  await assert.rejects(
+    sync(root, source, { check: true }),
+    /plugins\/serverless\/skills\/serverless-framework\/SKILL\.md/,
+  )
 })
 
 test('only Framework release tags are synced from', () => {

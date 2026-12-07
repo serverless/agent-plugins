@@ -4,8 +4,10 @@
 //
 //   node scripts/sync-skills.mjs                  sync from the latest release
 //   node scripts/sync-skills.mjs --tag <tag>      sync from that release tag
-//   node scripts/sync-skills.mjs --check          verify skills/ equals the source
-//                                                 at the tag in skills.source.json
+//   node scripts/sync-skills.mjs --check          verify skills/ and the copy in
+//                                                 plugins/serverless/skills/ equal
+//                                                 the source at the tag in
+//                                                 skills.source.json
 //   --source-dir <dir>                            use a local checkout, not a clone
 //
 // A sync that changes a skill raises the minor version in every manifest,
@@ -16,7 +18,12 @@ import { appendFile, cp, mkdtemp, readFile, rename, rm, stat, writeFile } from '
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bump, readVersions, setVersion } from './lib/manifests.mjs'
+import {
+  CLAUDE_PLUGIN_DIR,
+  bump,
+  readVersions,
+  setVersion,
+} from './lib/manifests.mjs'
 import { diffFolders } from './lib/tree.mjs'
 
 export const SOURCE_REPO = 'serverless/serverless'
@@ -151,8 +158,12 @@ const addChangelogEntry = async (root, version, tag) => {
   )
 }
 
+// Every folder that holds a copy of the skills, relative to the repo root.
+export const SKILL_ROOTS = ['skills', `${CLAUDE_PLUGIN_DIR}/skills`]
+
 /**
- * Bring `skills/` in `root` in line with `source`.
+ * Bring `skills/` in `root`, and its copy in the Claude plugin folder, in
+ * line with `source`.
  * With `check`, only compare: reject when anything differs, write nothing.
  * @returns {Promise<{changed: boolean, files: string[], version?: string}>}
  *   `files` are the paths that differed, relative to `root`
@@ -165,13 +176,14 @@ export const sync = async (root, source, { check = false } = {}) => {
       throw new Error(
         `${source.tag} of ${SOURCE_REPO} has no skills/${skill}/SKILL.md`,
       )
-    for (const file of await diffFolders(from, path.join(root, 'skills', skill)))
-      files.push(`skills/${skill}/${file}`)
+    for (const skillRoot of SKILL_ROOTS)
+      for (const file of await diffFolders(from, path.join(root, skillRoot, skill)))
+        files.push(`${skillRoot}/${skill}/${file}`)
   }
   if (check) {
     if (files.length)
       throw new Error(
-        `skills/ differs from ${source.tag} of ${SOURCE_REPO}:\n  ${files.join('\n  ')}\nThe skills are generated; change them in ${SOURCE_REPO}.`,
+        `The skills differ from ${source.tag} of ${SOURCE_REPO}:\n  ${files.join('\n  ')}\nThe skills are generated; change them in ${SOURCE_REPO}.`,
       )
     return { changed: false, files: [] }
   }
@@ -181,12 +193,13 @@ export const sync = async (root, source, { check = false } = {}) => {
   // leaves the current skills in place.
   const staged = []
   try {
-    for (const skill of SKILLS) {
-      const stage = path.join(root, 'skills', `.${skill}.incoming`)
-      await rm(stage, { recursive: true, force: true })
-      await cp(path.join(source.dir, 'skills', skill), stage, { recursive: true })
-      staged.push({ stage, target: path.join(root, 'skills', skill) })
-    }
+    for (const skillRoot of SKILL_ROOTS)
+      for (const skill of SKILLS) {
+        const stage = path.join(root, skillRoot, `.${skill}.incoming`)
+        await rm(stage, { recursive: true, force: true })
+        await cp(path.join(source.dir, 'skills', skill), stage, { recursive: true })
+        staged.push({ stage, target: path.join(root, skillRoot, skill) })
+      }
     for (const { stage, target } of staged) {
       await rm(target, { recursive: true, force: true })
       await rename(stage, target)

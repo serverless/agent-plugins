@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+Adds `plugins/serverless/`, a self-contained copy of the plugin for Claude: its manifest, icon, skills, README and license, without the repository's scripts and workflows.
+
 ## 1.1.0
 
 Skills from Serverless Framework 4.48.0 (`sf-core@4.48.0`).

@@ -1,5 +1,5 @@
 {
   "name": "serverless",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Serverless Framework skills for AI coding agents: build, deploy and operate applications on AWS Lambda with serverless.yml and the serverless CLI, with Dev Mode, MCP servers, sandboxes and upgrades to v4."
 }

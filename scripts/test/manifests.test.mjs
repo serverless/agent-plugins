@@ -25,12 +25,13 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-test('lists the four manifests that carry a version', () => {
+test('lists the five manifests that carry a version', () => {
   assert.deepEqual(VERSIONED_MANIFESTS, [
     'plugin.json',
     '.claude-plugin/plugin.json',
     '.codex-plugin/plugin.json',
     'gemini-extension.json',
+    'plugins/serverless/.claude-plugin/plugin.json',
   ])
 })
 

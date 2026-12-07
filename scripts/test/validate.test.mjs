@@ -3,7 +3,16 @@ import { rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { validate } from '../validate.mjs'
-import { README, SKILL_MD, editJson, git, makeRepo, write } from './helpers.mjs'
+import { VERSIONED_MANIFESTS } from '../lib/manifests.mjs'
+import {
+  CLAUDE_FOLDER,
+  README,
+  SKILL_MD,
+  editJson,
+  git,
+  makeRepo,
+  write,
+} from './helpers.mjs'
 
 let root
 beforeEach(async () => {
@@ -12,6 +21,12 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
+
+/** Write a skill file to skills/ and to its copy in the Claude folder. */
+const writeSkill = async (root, file, content) => {
+  await write(root, file, content)
+  await write(path.join(root, CLAUDE_FOLDER), file, content)
+}
 
 /** Exactly one error, and it names `fragment`. */
 const assertOneError = async (fragment, options) => {
@@ -73,12 +88,7 @@ test('all manifests carry the same version', async () => {
 })
 
 test('a version is three numbers', async () => {
-  for (const file of [
-    'plugin.json',
-    '.claude-plugin/plugin.json',
-    '.codex-plugin/plugin.json',
-    'gemini-extension.json',
-  ])
+  for (const file of VERSIONED_MANIFESTS)
     await editJson(root, file, (json) => {
       json.version = '1.0'
     })
@@ -100,7 +110,7 @@ test('the Codex icons point at files that exist', async () => {
 })
 
 test('a skill is named after its folder', async () => {
-  await write(
+  await writeSkill(
     root,
     'skills/serverless-framework/SKILL.md',
     SKILL_MD.replace('name: serverless-framework', 'name: other'),
@@ -109,7 +119,7 @@ test('a skill is named after its folder', async () => {
 })
 
 test('a skill description has at most 1,024 characters', async () => {
-  await write(
+  await writeSkill(
     root,
     'skills/serverless-framework/SKILL.md',
     `---\nname: serverless-framework\ndescription: ${'x'.repeat(1025)}\n---\n`,
@@ -118,7 +128,7 @@ test('a skill description has at most 1,024 characters', async () => {
 })
 
 test('a skill uses only the Agent Skills frontmatter keys', async () => {
-  await write(
+  await writeSkill(
     root,
     'skills/serverless-framework/SKILL.md',
     SKILL_MD.replace('metadata:', 'when_to_use: x\nmetadata:'),
@@ -170,19 +180,14 @@ test('a LICENSE file is required', async () => {
 })
 
 test('a changed skill needs a new version', async () => {
-  await write(root, 'skills/serverless-framework/references/a.md', '# B\n')
+  await writeSkill(root, 'skills/serverless-framework/references/a.md', '# B\n')
   git(root, 'commit', '-q', '-am', 'change skill')
   await assertOneError('version', { base: 'HEAD~1' })
 })
 
 test('a changed skill with a new version passes', async () => {
-  await write(root, 'skills/serverless-framework/references/a.md', '# B\n')
-  for (const file of [
-    'plugin.json',
-    '.claude-plugin/plugin.json',
-    '.codex-plugin/plugin.json',
-    'gemini-extension.json',
-  ])
+  await writeSkill(root, 'skills/serverless-framework/references/a.md', '# B\n')
+  for (const file of VERSIONED_MANIFESTS)
     await editJson(root, file, (json) => {
       json.version = '1.1.0'
     })
@@ -194,6 +199,7 @@ test('a changed icon needs a new version', async () => {
   // Directories and agents keep the cached copy of a version, so a new logo
   // reaches users only with a new version.
   await write(root, 'assets/icon.png', 'new png')
+  await write(root, `${CLAUDE_FOLDER}/.claude-plugin/icon.png`, 'new png')
   git(root, 'commit', '-q', '-am', 'new icon')
   await assertOneError('version', { base: 'HEAD~1' })
 })
@@ -205,24 +211,31 @@ test('a README change needs no new version', async () => {
 })
 
 test('skills/ holds the plugin skill folders and nothing else', async () => {
-  await write(root, 'skills/extra/SKILL.md', SKILL_MD.replace('name: serverless-framework', 'name: extra'))
+  await writeSkill(root, 'skills/extra/SKILL.md', SKILL_MD.replace('name: serverless-framework', 'name: extra'))
   await assertOneError('skills/extra/SKILL.md')
   await rm(path.join(root, 'skills/extra'), { recursive: true })
-  await write(root, 'skills/NOTES.md', 'notes\n')
+  await rm(path.join(root, CLAUDE_FOLDER, 'skills/extra'), { recursive: true })
+  await writeSkill(root, 'skills/NOTES.md', 'notes\n')
   await assertOneError('skills/NOTES.md')
 })
 
 test('a binary file that is not an image is refused', async () => {
   await write(root, 'skills/serverless-framework/tool', 'ELF\0\0\0binary')
-  await assertOneError('skills/serverless-framework/tool')
+  const errors = await validate(root)
+  assert.ok(
+    errors.includes(
+      'skills/serverless-framework/tool: binary files other than images are not allowed',
+    ),
+    errors.join('\n'),
+  )
 })
 
 test('a manifest must not declare hooks, MCP servers or other components', async () => {
-  await editJson(root, '.claude-plugin/plugin.json', (json) => {
+  await editJson(root, '.codex-plugin/plugin.json', (json) => {
     json.hooks = {}
   })
   await assertOneError('"hooks"')
-  await editJson(root, '.claude-plugin/plugin.json', (json) => {
+  await editJson(root, '.codex-plugin/plugin.json', (json) => {
     delete json.hooks
   })
   await editJson(root, 'gemini-extension.json', (json) => {
@@ -243,13 +256,8 @@ test('commands, sub-agents and git submodules are refused', async () => {
 })
 
 test('a changed skill with a lower version is refused', async () => {
-  await write(root, 'skills/serverless-framework/references/a.md', '# B\n')
-  for (const file of [
-    'plugin.json',
-    '.claude-plugin/plugin.json',
-    '.codex-plugin/plugin.json',
-    'gemini-extension.json',
-  ])
+  await writeSkill(root, 'skills/serverless-framework/references/a.md', '# B\n')
+  for (const file of VERSIONED_MANIFESTS)
     await editJson(root, file, (json) => {
       json.version = '0.9.9'
     })
@@ -259,4 +267,67 @@ test('a changed skill with a lower version is refused', async () => {
 
 test('a base that does not exist is an error', async () => {
   await assertOneError('no-such-ref', { base: 'no-such-ref' })
+})
+
+test('the Claude folder holds only its manifest, icon, README, LICENSE and skills', async () => {
+  await write(root, `${CLAUDE_FOLDER}/scripts/run.md`, '# run\n')
+  await assertOneError(`${CLAUDE_FOLDER}/scripts/run.md`)
+  await rm(path.join(root, CLAUDE_FOLDER, 'scripts'), { recursive: true })
+  await rm(path.join(root, CLAUDE_FOLDER, 'LICENSE'))
+  await assertOneError(`${CLAUDE_FOLDER}/LICENSE: missing`)
+})
+
+test('the Claude folder skills equal skills/', async () => {
+  await write(
+    root,
+    `${CLAUDE_FOLDER}/skills/serverless-framework/references/a.md`,
+    '# Edited\n',
+  )
+  await assertOneError(
+    `${CLAUDE_FOLDER}/skills/serverless-framework/references/a.md`,
+  )
+})
+
+test('the Claude folder manifest names its own icon', async () => {
+  await editJson(root, `${CLAUDE_FOLDER}/.claude-plugin/plugin.json`, (json) => {
+    json.icon = './assets/icon.png'
+  })
+  await assertOneError('"icon"')
+})
+
+test('the Claude folder manifest equals the root one apart from the icon', async () => {
+  await editJson(root, `${CLAUDE_FOLDER}/.claude-plugin/plugin.json`, (json) => {
+    json.description = 'Something else.'
+  })
+  await assertOneError('must equal .claude-plugin/plugin.json')
+})
+
+test('the Claude folder icon and LICENSE equal the root ones', async () => {
+  await write(root, `${CLAUDE_FOLDER}/.claude-plugin/icon.png`, 'other png')
+  await assertOneError('must equal assets/icon.png')
+  await write(root, `${CLAUDE_FOLDER}/.claude-plugin/icon.png`, 'png')
+  await write(root, `${CLAUDE_FOLDER}/LICENSE`, 'Other License\n')
+  await assertOneError('must equal LICENSE')
+})
+
+test('the Claude folder README needs 40 words outside code blocks', async () => {
+  await write(root, `${CLAUDE_FOLDER}/README.md`, '# Title\n\nToo short.\n')
+  await assertOneError(`${CLAUDE_FOLDER}/README.md`)
+})
+
+test('the Claude folder keeps files other than images under 500 KiB', async () => {
+  // Three references of 200 KiB each, in both copies of the skills.
+  for (const name of ['b', 'c', 'd'])
+    await writeSkill(
+      root,
+      `skills/serverless-framework/references/${name}.md`,
+      'x'.repeat(200 * 1024),
+    )
+  await assertOneError('the limit is 512000')
+})
+
+test('a change in the Claude folder needs a new version', async () => {
+  await write(root, `${CLAUDE_FOLDER}/README.md`, `${README}\nMore.\n`)
+  git(root, 'commit', '-q', '-am', 'folder readme')
+  await assertOneError('version', { base: 'HEAD~1' })
 })

@@ -91,6 +91,21 @@ export const README = `# Serverless Framework agent plugin
 ${'This plugin gives an AI coding agent the Serverless Framework skill. '.repeat(5)}
 `
 
+export const CLAUDE_FOLDER = 'plugins/serverless'
+
+/** The self-contained Claude copy of the plugin, as the fixture's root has it. */
+export const writeClaudeFolder = async (root) => {
+  const folder = path.join(root, CLAUDE_FOLDER)
+  await write(folder, '.claude-plugin/plugin.json', {
+    ...common,
+    icon: './.claude-plugin/icon.png',
+  })
+  await write(folder, '.claude-plugin/icon.png', 'png')
+  await write(folder, 'README.md', README)
+  await write(folder, 'LICENSE', 'MIT License\n')
+  await writeSkills(folder)
+}
+
 /** A temp dir holding a valid plugin repo with one commit. */
 export const makeRepo = async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'plugin-repo-'))
@@ -133,6 +148,7 @@ export const makeRepo = async () => {
   await write(root, 'assets/icon.png', 'png')
   await write(root, 'README.md', README)
   await write(root, 'LICENSE', 'MIT License\n')
+  await writeClaudeFolder(root)
   await write(root, 'CHANGELOG.md', '# Changelog\n\n## 1.0.0\n\nFirst.\n')
   git(root, 'init', '-q', '-b', 'main')
   git(root, 'add', '-A')

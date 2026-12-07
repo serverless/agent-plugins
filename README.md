@@ -110,7 +110,7 @@ The skills in this repository are copied, unchanged, from releases of the Server
 
 ## Contributing
 
-The files under `skills/` are generated, so changes to the skills themselves go to [`skills/`](https://github.com/serverless/serverless/tree/main/skills) in the Serverless Framework repository. Changes to the manifests, scripts and docs of this repository are welcome here: see [CONTRIBUTING.md](./CONTRIBUTING.md).
+The files under `skills/` are generated, and so is [`plugins/serverless/`](./plugins/serverless), a self-contained copy of the plugin for Claude with the same skills and none of this repository's scripts. Changes to the skills themselves go to [`skills/`](https://github.com/serverless/serverless/tree/main/skills) in the Serverless Framework repository. Changes to the manifests, scripts and docs of this repository are welcome here: see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 To report a security issue, see [SECURITY.md](./SECURITY.md).
 

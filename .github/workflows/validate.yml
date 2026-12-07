@@ -47,3 +47,4 @@ jobs:
           npm install --global @anthropic-ai/claude-code@latest
           claude --version
           claude plugin validate --strict --profile directory .
+          claude plugin validate --strict --profile directory plugins/serverless
