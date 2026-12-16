@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+Skills from Serverless Framework 4.50.0 (`sf-core@4.50.0`).
+
 ## 1.2.0
 
 Skills from Serverless Framework 4.49.0 (`sf-core@4.49.0`).
